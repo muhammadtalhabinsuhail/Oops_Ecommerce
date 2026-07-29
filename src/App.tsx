@@ -7,8 +7,8 @@ import { Toaster } from 'sonner';
 import Home from '@/pages/Home';
 import Login from '@/pages/Login';
 import Register from '@/pages/Register';
-import ForgotPassword from '@/pages/ForgotPassword';
-import ResetPassword from '@/pages/ResetPassword';
+import ForgotPassword from '@/pages/ForgotPassowrd';
+import ResetPassword from '@/pages/ResetPassword.tsx';
 import Products from '@/pages/Products';
 import Category from '@/pages/Category';
 import ProductDetail from '@/pages/ProductDetail';
@@ -32,7 +32,7 @@ import ProfileEdit from '@/pages/profile/EditProfile';
 import ProfileChangePassword from '@/pages/profile/ChangePassword';
 
 // Admin pages
-import AdminLogin from '@/admin/Login';
+import AdminLogin from '@/admin/AdminLogin';
 import AdminDashboard from '@/admin/Dashboard';
 import AdminProducts from '@/admin/pages/Products';
 import AdminAddProduct from '@/admin/pages/AddProduct';
@@ -49,12 +49,15 @@ import AdminProfile from '@/admin/pages/Profile';
 import AdminEditProfile from '@/admin/pages/EditProfile';
 import AdminChangePassword from '@/admin/pages/ChangePassword';
 
+// Contexts
+import { CartProvider } from '@/context/CartContext';
+
 const queryClient = new QueryClient();
 
 function Router() {
   return (
     <Switch>
-      {/* ── Customer routes ─────────────────────────────────────────────── */}
+      {/* Customer Routes */}
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
       <Route path="/register" component={Register} />
@@ -72,6 +75,8 @@ function Router() {
       <Route path="/contact" component={Contact} />
       <Route path="/privacy-policy" component={PrivacyPolicy} />
       <Route path="/terms" component={Terms} />
+
+      {/* Profile Routes */}
       <Route path="/profile" component={ProfileDashboard} />
       <Route path="/profile/orders" component={ProfileOrders} />
       <Route path="/profile/orders/:id" component={ProfileOrderDetail} />
@@ -79,7 +84,7 @@ function Router() {
       <Route path="/profile/edit" component={ProfileEdit} />
       <Route path="/profile/change-password" component={ProfileChangePassword} />
 
-      {/* ── Admin routes ─────────────────────────────────────────────────── */}
+      {/* Admin Routes */}
       <Route path="/admin/login" component={AdminLogin} />
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/products" component={AdminProducts} />
@@ -106,10 +111,17 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <Router />
-        </WouterRouter>
-        <Toaster position="top-right" richColors closeButton />
+        <CartProvider>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+            <Router />
+          </WouterRouter>
+
+          <Toaster
+            position="top-right"
+            richColors
+            closeButton
+          />
+        </CartProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );

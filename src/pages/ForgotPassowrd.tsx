@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { Mail, ArrowLeft, CheckCircle } from 'lucide-react';
+import { authApi, isApiError } from '../lib/auth-api';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -12,10 +13,19 @@ export default function ForgotPassword() {
     e.preventDefault();
     if (!email) { setError('Email is required'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError('Enter a valid email address'); return; }
+
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1000));
-    setLoading(false);
-    setSent(true);
+    try {
+      // The API always responds with a generic success message, whether or not the
+      // email exists, so it never leaks which addresses have accounts.
+      const result = await authApi.forgotPassword(email, 'Customer');
+      if (!result.success) { setError(result.message); return; }
+      setSent(true);
+    } catch (err) {
+      setError(isApiError(err) ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

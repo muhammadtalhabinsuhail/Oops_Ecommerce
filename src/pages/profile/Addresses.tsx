@@ -1,94 +1,139 @@
-import { useState } from 'react';
-import { MapPin, Plus, Edit2, Trash2, Star, Home, Briefcase } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { MapPin, Plus, Edit2, Trash2, Home, Briefcase } from 'lucide-react';
 import ProfileLayout from '@/components/ProfileLayout';
 import { toast } from 'sonner';
+import { profileApi, Address, UpsertAddressPayload } from './lib/profile-api';
+import { useRequireAuth } from './lib/use-require-auth';
 
-interface Address {
-  id: number;
-  label: string;
-  type: 'home' | 'work' | 'other';
-  name: string;
-  phone: string;
-  line1: string;
-  line2?: string;
-  city: string;
-  state: string;
-  zip: string;
-  isDefault: boolean;
-}
+// NOTE: your UserAddress table has a 1:1 relationship with User (unique FK on UserId),
+// so this page manages ONE saved address, not a list. See backend README_INTEGRATION.md
+// if you want a real multi-address book later - that needs a schema change first.
 
-const INIT: Address[] = [
-  { id: 1, label: 'Home', type: 'home', name: 'Alex Johnson', phone: '+1 (555) 234-5678', line1: '123 Main Street', line2: 'Apt 4B', city: 'New York', state: 'NY', zip: '10001', isDefault: true },
-  { id: 2, label: 'Office', type: 'work', name: 'Alex Johnson', phone: '+1 (555) 987-6543', line1: '456 Corporate Ave', line2: 'Suite 800', city: 'New York', state: 'NY', zip: '10022', isDefault: false },
-];
+const BLANK: UpsertAddressPayload = {
+  label: 'Shipping',
+  addressType: 'shipping',
+  fullName: '',
+  phone: '',
+  addressLine1: '',
+  addressLine2: '',
+  city: '',
+  state: '',
+  postalCode: '',
+  country: '',
+};
 
-const BLANK: Omit<Address, 'id'> = { label: 'Home', type: 'home', name: '', phone: '', line1: '', line2: '', city: '', state: '', zip: '', isDefault: false };
+const TypeIcon = ({ type }: { type: string }) =>
+  type === "shipping"
+    ? <Home size={14} />
+    : type === "billing"
+      ? <Briefcase size={14} />
+      : <MapPin size={14} />;
 
-const TypeIcon = ({ type }: { type: string }) => type === 'home' ? <Home size={14} /> : type === 'work' ? <Briefcase size={14} /> : <MapPin size={14} />;
 
 export default function Addresses() {
-  const [addresses, setAddresses] = useState<Address[]>(INIT);
+  const { ready } = useRequireAuth();
+  const [address, setAddress] = useState<Address | null>(null);
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<Address | null>(null);
-  const [form, setForm] = useState<Omit<Address, 'id'>>(BLANK);
+  const [form, setForm] = useState<UpsertAddressPayload>(BLANK);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
-  const openAdd = () => { setEditing(null); setForm(BLANK); setErrors({}); setShowForm(true); };
-  const openEdit = (a: Address) => { setEditing(a); setForm({ label: a.label, type: a.type, name: a.name, phone: a.phone, line1: a.line1, line2: a.line2 ?? '', city: a.city, state: a.state, zip: a.zip, isDefault: a.isDefault }); setErrors({}); setShowForm(true); };
+  useEffect(() => {
+    if (!ready) return;
+    (async () => {
+      try {
+        console.log(form);
+        const result = await profileApi.getAddress();
+        if (result.success) setAddress(result.data ?? null);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not load your address');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [ready]);
+
+  const openAdd = () => { setForm(BLANK); setErrors({}); setShowForm(true); };
+  const openEdit = () => {
+    if (!address) return;
+    setForm({
+      label: address.label, addressType: address.addressType, fullName: address.fullName,
+      phone: address.phone ?? '', addressLine1: address.addressLine1, addressLine2: address.addressLine2 ?? '',
+      city: address.city, state: address.state, postalCode: address.postalCode, country: address.country,
+    });
+    setErrors({});
+    setShowForm(true);
+  };
 
   const validate = () => {
     const e: Record<string, string> = {};
-    if (!form.name.trim()) e.name = 'Required';
+    if (!form.fullName.trim()) e.fullName = 'Required';
     if (!form.phone.trim()) e.phone = 'Required';
-    if (!form.line1.trim()) e.line1 = 'Required';
+    if (!form.addressLine1.trim()) e.addressLine1 = 'Required';
     if (!form.city.trim()) e.city = 'Required';
     if (!form.state.trim()) e.state = 'Required';
-    if (!form.zip.trim()) e.zip = 'Required';
+    if (!form.postalCode.trim()) e.postalCode = 'Required';
+    if (!form.country.trim()) e.country = 'Required';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!validate()) return;
-    if (editing) {
-      setAddresses(prev => prev.map(a => {
-        if (a.id === editing.id) return { ...a, ...form };
-        if (form.isDefault) return { ...a, isDefault: false };
-        return a;
-      }));
-      toast.success('Address updated');
-    } else {
-      const newId = Math.max(0, ...addresses.map(a => a.id)) + 1;
-      setAddresses(prev => {
-        const updated = form.isDefault ? prev.map(a => ({ ...a, isDefault: false })) : prev;
-        return [...updated, { id: newId, ...form }];
-      });
-      toast.success('Address added');
+    setSaving(true);
+    try {
+      const result = await profileApi.upsertAddress(form);
+      if (!result.success || !result.data) {
+        toast.error(result.message || 'Could not save address');
+        return;
+      }
+      setAddress(result.data);
+      toast.success(address ? 'Address updated' : 'Address added');
+      setShowForm(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save address');
+    } finally {
+      setSaving(false);
     }
-    setShowForm(false);
   };
 
-  const handleDelete = (id: number) => {
-    setAddresses(prev => prev.filter(a => a.id !== id));
-    toast.success('Address removed');
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      const result = await profileApi.deleteAddress();
+      if (!result.success) {
+        toast.error(result.message || 'Could not remove address');
+        return;
+      }
+      setAddress(null);
+      toast.success('Address removed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not remove address');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const makeDefault = (id: number) => {
-    setAddresses(prev => prev.map(a => ({ ...a, isDefault: a.id === id })));
-    toast.success('Default address updated');
-  };
-
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }));
+  const set = (k: keyof UpsertAddressPayload) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm(f => ({ ...f, [k]: e.target.value }));
 
   const inp = (err?: string) =>
     `w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all ${err ? 'border-red-400 bg-red-50 focus:ring-red-400' : 'border-slate-200 bg-slate-50 focus:ring-indigo-500'}`;
 
+  if (!ready || loading) {
+    return (
+      <ProfileLayout title="Saved Address">
+        <div className="animate-pulse h-48 bg-slate-100 rounded-2xl" />
+      </ProfileLayout>
+    );
+  }
+
   return (
-    <ProfileLayout title="Saved Addresses">
+    <ProfileLayout title="Saved Address">
       <div className="flex items-center justify-between mb-5">
-        <h1 className="text-xl font-extrabold text-slate-900">Saved Addresses</h1>
-        {!showForm && (
+        <h1 className="text-xl font-extrabold text-slate-900">Saved Address</h1>
+        {!showForm && !address && (
           <button onClick={openAdd} className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl transition-colors text-sm shadow-sm">
             <Plus size={15} /> Add Address
           </button>
@@ -98,18 +143,34 @@ export default function Addresses() {
       {/* Address form */}
       {showForm && (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-5">
-          <h2 className="text-base font-bold text-slate-900 mb-4">{editing ? 'Edit Address' : 'Add New Address'}</h2>
+          <h2 className="text-base font-bold text-slate-900 mb-4">{address ? 'Edit Address' : 'Add Address'}</h2>
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Label</label>
-              <select value={form.label} onChange={set('label')} className={inp()}>
-                <option>Home</option><option>Office</option><option>Other</option>
-              </select>
+            <select
+  value={form.addressType}
+  onChange={(e) =>
+    setForm((f) => ({
+      ...f,
+      addressType: e.target.value,
+      label:
+        e.target.value === "shipping"
+          ? "Shipping"
+          : e.target.value === "billing"
+          ? "Billing"
+          : "Shipping & Billing",
+    }))
+  }
+>
+  <option value="shipping">Shipping</option>
+  <option value="billing">Billing</option>
+  <option value="both">Shipping & Billing</option>
+</select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Full Name</label>
-              <input value={form.name} onChange={set('name')} placeholder="John Doe" className={inp(errors.name)} />
-              {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
+              <input value={form.fullName} onChange={set('fullName')} placeholder="John Doe" className={inp(errors.fullName)} />
+              {errors.fullName && <p className="text-xs text-red-500 mt-1">{errors.fullName}</p>}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Phone Number</label>
@@ -118,12 +179,12 @@ export default function Addresses() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Address Line 1</label>
-              <input value={form.line1} onChange={set('line1')} placeholder="123 Main Street" className={inp(errors.line1)} />
-              {errors.line1 && <p className="text-xs text-red-500 mt-1">{errors.line1}</p>}
+              <input value={form.addressLine1} onChange={set('addressLine1')} placeholder="123 Main Street" className={inp(errors.addressLine1)} />
+              {errors.addressLine1 && <p className="text-xs text-red-500 mt-1">{errors.addressLine1}</p>}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Address Line 2 <span className="text-slate-400">(optional)</span></label>
-              <input value={form.line2} onChange={set('line2')} placeholder="Apt, suite, floor..." className={inp()} />
+              <input value={form.addressLine2} onChange={set('addressLine2')} placeholder="Apt, suite, floor..." className={inp()} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">City</label>
@@ -136,18 +197,19 @@ export default function Addresses() {
               {errors.state && <p className="text-xs text-red-500 mt-1">{errors.state}</p>}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">ZIP Code</label>
-              <input value={form.zip} onChange={set('zip')} placeholder="10001" className={inp(errors.zip)} />
-              {errors.zip && <p className="text-xs text-red-500 mt-1">{errors.zip}</p>}
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">ZIP / Postal Code</label>
+              <input value={form.postalCode} onChange={set('postalCode')} placeholder="10001" className={inp(errors.postalCode)} />
+              {errors.postalCode && <p className="text-xs text-red-500 mt-1">{errors.postalCode}</p>}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Country</label>
+              <input value={form.country} onChange={set('country')} placeholder="United States" className={inp(errors.country)} />
+              {errors.country && <p className="text-xs text-red-500 mt-1">{errors.country}</p>}
             </div>
           </div>
-          <label className="flex items-center gap-2.5 mt-4 cursor-pointer">
-            <input type="checkbox" checked={form.isDefault} onChange={set('isDefault')} className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
-            <span className="text-sm text-slate-700 font-medium">Set as default address</span>
-          </label>
           <div className="flex gap-3 mt-5">
-            <button onClick={handleSave} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl transition-colors text-sm">
-              {editing ? 'Save Changes' : 'Add Address'}
+            <button onClick={handleSave} disabled={saving} className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-xl transition-colors text-sm">
+              {saving ? 'Saving...' : address ? 'Save Changes' : 'Add Address'}
             </button>
             <button onClick={() => setShowForm(false)} className="border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium px-5 py-2.5 rounded-xl transition-colors text-sm">
               Cancel
@@ -156,49 +218,38 @@ export default function Addresses() {
         </div>
       )}
 
-      {/* Address cards */}
-      {addresses.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center">
-          <MapPin size={36} className="mx-auto text-slate-200 mb-3" />
-          <h3 className="font-bold text-slate-900 mb-1">No addresses saved</h3>
-          <p className="text-sm text-slate-500 mb-4">Add your first address to speed up checkout</p>
-          <button onClick={openAdd} className="bg-indigo-600 text-white font-semibold px-5 py-2.5 rounded-xl text-sm hover:bg-indigo-700 transition-colors">Add Address</button>
-        </div>
-      ) : (
-        <div className="grid sm:grid-cols-2 gap-4">
-          {addresses.map(a => (
-            <div key={a.id} className={`bg-white rounded-2xl border shadow-sm p-5 relative ${a.isDefault ? 'border-indigo-200' : 'border-slate-100'}`}>
-              {a.isDefault && (
-                <span className="absolute top-3 right-3 flex items-center gap-1 text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded-full">
-                  <Star size={10} fill="currentColor" /> Default
-                </span>
-              )}
-              <div className="flex items-center gap-2 mb-3">
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${a.isDefault ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-600'}`}>
-                  <TypeIcon type={a.type} />
-                </div>
-                <span className="text-sm font-bold text-slate-900">{a.label}</span>
+      {/* Address card */}
+      {!showForm && (
+        address === null ? (
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center">
+            <MapPin size={36} className="mx-auto text-slate-200 mb-3" />
+            <h3 className="font-bold text-slate-900 mb-1">No address saved</h3>
+            <p className="text-sm text-slate-500 mb-4">Add your address to speed up checkout</p>
+            <button onClick={openAdd} className="bg-indigo-600 text-white font-semibold px-5 py-2.5 rounded-xl text-sm hover:bg-indigo-700 transition-colors">Add Address</button>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 max-w-md">
+            <div className="flex items-center gap-2 mb-3">
+              <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-600">
+                <TypeIcon type={address.addressType} />
               </div>
-              <p className="text-sm font-semibold text-slate-800">{a.name}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{a.line1}{a.line2 ? `, ${a.line2}` : ''}</p>
-              <p className="text-xs text-slate-500">{a.city}, {a.state} {a.zip}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{a.phone}</p>
-              <div className="flex gap-2 mt-4 pt-4 border-t border-slate-50">
-                {!a.isDefault && (
-                  <button onClick={() => makeDefault(a.id)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors">Set Default</button>
-                )}
-                <div className="ml-auto flex gap-2">
-                  <button onClick={() => openEdit(a)} className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 transition-colors border border-slate-200 px-2.5 py-1 rounded-lg hover:border-indigo-200">
-                    <Edit2 size={11} /> Edit
-                  </button>
-                  <button onClick={() => handleDelete(a.id)} className="flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-700 transition-colors border border-red-100 px-2.5 py-1 rounded-lg hover:border-red-300">
-                    <Trash2 size={11} /> Delete
-                  </button>
-                </div>
-              </div>
+              <span className="text-sm font-bold text-slate-900">{address.label}</span>
             </div>
-          ))}
-        </div>
+            <p className="text-sm font-semibold text-slate-800">{address.fullName}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{address.addressLine1}{address.addressLine2 ? `, ${address.addressLine2}` : ''}</p>
+            <p className="text-xs text-slate-500">{address.city}, {address.state} {address.postalCode}</p>
+            <p className="text-xs text-slate-500">{address.country}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{address.phone}</p>
+            <div className="flex gap-2 mt-4 pt-4 border-t border-slate-50 justify-end">
+              <button onClick={openEdit} className="flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 transition-colors border border-slate-200 px-2.5 py-1 rounded-lg hover:border-indigo-200">
+                <Edit2 size={11} /> Edit
+              </button>
+              <button onClick={handleDelete} disabled={saving} className="flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-700 transition-colors border border-red-100 px-2.5 py-1 rounded-lg hover:border-red-300 disabled:opacity-60">
+                <Trash2 size={11} /> Delete
+              </button>
+            </div>
+          </div>
+        )
       )}
     </ProfileLayout>
   );

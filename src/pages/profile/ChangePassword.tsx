@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Eye, EyeOff, Lock, Shield, CheckCircle2 } from 'lucide-react';
 import ProfileLayout from '@/components/ProfileLayout';
 import { toast } from 'sonner';
+import { profileApi } from './lib/profile-api';
+import { useRequireAuth } from './lib/use-require-auth';
 
 function getStrength(pw: string): { score: number; label: string; color: string } {
   if (!pw) return { score: 0, label: '', color: '' };
@@ -25,6 +27,7 @@ const REQUIREMENTS = [
 ];
 
 export default function ChangePassword() {
+  const { ready } = useRequireAuth();
   const [form, setForm] = useState({ current: '', newPw: '', confirm: '' });
   const [show, setShow] = useState({ current: false, newPw: false, confirm: false });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -53,18 +56,36 @@ export default function ChangePassword() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1400));
-    setLoading(false);
-    setSuccess(true);
-    setForm({ current: '', newPw: '', confirm: '' });
-    toast.success('Password changed successfully!');
+    try {
+      const result = await profileApi.changePassword({
+        currentPassword: form.current,
+        newPassword: form.newPw,
+        confirmPassword: form.confirm,
+      });
+
+      if (!result.success) {
+        // Server validates current-password correctness too - surface that under the right field.
+        if (/current password/i.test(result.message)) setErrors(er => ({ ...er, current: result.message }));
+        else toast.error(result.message);
+        return;
+      }
+
+      setSuccess(true);
+      setForm({ current: '', newPw: '', confirm: '' });
+      toast.success('Password changed successfully!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const inp = (err?: string) =>
-    `flex-1 px-3.5 py-2.5 border-0 bg-transparent text-sm focus:outline-none`;
+  const inp = () => `flex-1 px-3.5 py-2.5 border-0 bg-transparent text-sm focus:outline-none`;
 
   const wrapper = (err?: string) =>
     `flex items-center border rounded-xl overflow-hidden ${err ? 'border-red-400 bg-red-50' : 'border-slate-200 bg-slate-50 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-200'} transition-all`;
+
+  if (!ready) return null;
 
   return (
     <ProfileLayout title="Change Password">
@@ -93,7 +114,7 @@ export default function ChangePassword() {
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Current Password</label>
               <div className={wrapper(errors.current)}>
-                <input type={show.current ? 'text' : 'password'} value={form.current} onChange={set('current')} placeholder="Enter current password" className={inp(errors.current)} />
+                <input type={show.current ? 'text' : 'password'} value={form.current} onChange={set('current')} placeholder="Enter current password" className={inp()} />
                 <button type="button" onClick={() => toggle('current')} className="px-3 text-slate-400 hover:text-slate-600 transition-colors">
                   {show.current ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -105,7 +126,7 @@ export default function ChangePassword() {
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">New Password</label>
               <div className={wrapper(errors.newPw)}>
-                <input type={show.newPw ? 'text' : 'password'} value={form.newPw} onChange={set('newPw')} placeholder="Enter new password" className={inp(errors.newPw)} />
+                <input type={show.newPw ? 'text' : 'password'} value={form.newPw} onChange={set('newPw')} placeholder="Enter new password" className={inp()} />
                 <button type="button" onClick={() => toggle('newPw')} className="px-3 text-slate-400 hover:text-slate-600 transition-colors">
                   {show.newPw ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -129,7 +150,7 @@ export default function ChangePassword() {
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Confirm New Password</label>
               <div className={wrapper(errors.confirm)}>
-                <input type={show.confirm ? 'text' : 'password'} value={form.confirm} onChange={set('confirm')} placeholder="Re-enter new password" className={inp(errors.confirm)} />
+                <input type={show.confirm ? 'text' : 'password'} value={form.confirm} onChange={set('confirm')} placeholder="Re-enter new password" className={inp()} />
                 <button type="button" onClick={() => toggle('confirm')} className="px-3 text-slate-400 hover:text-slate-600 transition-colors">
                   {show.confirm ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>

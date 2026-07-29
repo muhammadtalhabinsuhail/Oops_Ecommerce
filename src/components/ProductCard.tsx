@@ -112,7 +112,7 @@ export default function ProductCard({ product }: { product: Product }) {
             )}
           </div>
 
-          {/* Add to cart */}
+          {/* Add to cart
           <button
             onClick={handleAddToCart}
             className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 duration-200"
@@ -120,7 +120,7 @@ export default function ProductCard({ product }: { product: Product }) {
           >
             <ShoppingCart size={13} />
             Add to Cart
-          </button>
+          </button> */}
         </div>
       </div>
     </Link>

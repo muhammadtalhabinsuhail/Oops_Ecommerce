@@ -46,7 +46,7 @@ const STATUS_STYLES: Record<string, string> = {
   Pending: 'bg-amber-100 text-amber-700',
   Confirmed: 'bg-blue-100 text-blue-700',
   Processing: 'bg-violet-100 text-violet-700',
-  Shipped: 'bg-cyan-100 text-cyan-700',
+  Shipped: 'bg-cyan-100 text-cyan-700', 
   Delivered: 'bg-green-100 text-green-700',
 };
 

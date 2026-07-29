@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ShoppingCart, Heart, Search, Menu, X, User, ChevronDown, Laptop, Shirt, Home, Activity, BookOpen, Sparkles, Phone, Watch } from 'lucide-react';
+import { useCart } from '@/context/CartContext';
 
-const CART_COUNT = 3;
 const WISHLIST_COUNT = 5;
 
 const CATEGORIES = [
@@ -47,6 +47,8 @@ export default function Navbar() {
   const [, navigate] = useLocation();
   const megaRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { cart } = useCart();
+  const cartCount = cart.itemCount;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,18 +102,12 @@ export default function Navbar() {
 
           {/* Right actions */}
           <div className="flex items-center gap-1 ml-auto sm:ml-0">
-            <Link href="/wishlist" className="relative flex items-center gap-1 px-2 py-2 rounded-lg hover:bg-slate-50 transition-colors group">
-              <Heart size={20} className="text-slate-600 group-hover:text-indigo-600 transition-colors" />
-              <span className="hidden sm:block text-xs text-slate-600 group-hover:text-indigo-600 font-medium">Wishlist</span>
-              {WISHLIST_COUNT > 0 && (
-                <span className="absolute -top-0.5 right-0.5 bg-rose-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{WISHLIST_COUNT}</span>
-              )}
-            </Link>
+           
             <Link href="/cart" className="relative flex items-center gap-1 px-2 py-2 rounded-lg hover:bg-slate-50 transition-colors group">
               <ShoppingCart size={20} className="text-slate-600 group-hover:text-indigo-600 transition-colors" />
               <span className="hidden sm:block text-xs text-slate-600 group-hover:text-indigo-600 font-medium">Cart</span>
-              {CART_COUNT > 0 && (
-                <span className="absolute -top-0.5 right-0.5 bg-indigo-600 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{CART_COUNT}</span>
+              {cartCount > 0 && (
+                <span className="absolute -top-0.5 right-0.5 bg-indigo-600 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{cartCount > 99 ? '99+' : cartCount}</span>
               )}
             </Link>
             <Link href="/profile" className="flex items-center gap-1 px-2 py-2 rounded-lg hover:bg-slate-50 transition-colors group">

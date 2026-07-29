@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Eye, EyeOff, Mail, Lock, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import { authApi, saveSession, isApiError } from '../lib/auth-api';
 
 export default function AdminLogin() {
   const [, navigate] = useLocation();
@@ -24,10 +25,22 @@ export default function AdminLogin() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    toast.success('Welcome back, Admin!');
-    navigate('/admin');
+    try {
+      // Hits /auth/admin/login specifically - a row that only exists in the
+      // customer Users table can never succeed here, even with correct credentials.
+      const result = await authApi.loginAdmin({ email: form.email, password: form.password });
+      if (!result.success || !result.token || !result.data) {
+        toast.error(result.message || 'Invalid email or password');
+        return;
+      }
+      saveSession(result.token, result.data);
+      toast.success('Welcome back, Admin!');
+      navigate('/admin');
+    } catch (err) {
+      toast.error(isApiError(err) ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inputClass = (field: string) =>
@@ -71,7 +84,10 @@ export default function AdminLogin() {
 
             {/* Password */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-sm font-semibold text-slate-700">Password</label>
+                <Link href="/admin/forgot-password" className="text-xs text-blue-600 hover:text-blue-800 font-medium">Forgot Password?</Link>
+              </div>
               <div className="relative">
                 <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input

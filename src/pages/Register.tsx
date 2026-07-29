@@ -2,6 +2,16 @@ import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Eye, EyeOff, User, Mail, Phone, Lock } from 'lucide-react';
 import { toast } from 'sonner';
+import { authApi, saveSession, isApiError } from '../lib/auth-api';
+
+// Splits a single "Full Name" field into FirstName/LastName for the backend,
+// which stores them separately (matches the AdminUser/User table columns).
+function splitName(fullName: string): { firstName: string; lastName: string } {
+  const trimmed = fullName.trim().replace(/\s+/g, ' ');
+  const firstSpace = trimmed.indexOf(' ');
+  if (firstSpace === -1) return { firstName: trimmed, lastName: '' };
+  return { firstName: trimmed.slice(0, firstSpace), lastName: trimmed.slice(firstSpace + 1) };
+}
 
 export default function Register() {
   const [, navigate] = useLocation();
@@ -36,10 +46,28 @@ export default function Register() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1000));
-    setLoading(false);
-    toast.success('Account created! Welcome to ShopZone.');
-    navigate('/profile');
+    try {
+      const { firstName, lastName } = splitName(form.name);
+      const result = await authApi.registerCustomer({
+        firstName,
+        lastName,
+        email: form.email,
+        phone: form.phone,
+        password: form.password,
+        confirmPassword: form.confirm,
+      });
+      if (!result.success || !result.token || !result.data) {
+        toast.error(result.message || 'Could not create your account');
+        return;
+      }
+      saveSession(result.token, result.data);
+      toast.success('Account created! Welcome to ShopZone.');
+      navigate('/profile');
+    } catch (err) {
+      toast.error(isApiError(err) ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const field = (name: string) =>

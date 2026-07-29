@@ -4,27 +4,13 @@ import { Minus, Plus, Trash2, ShoppingCart, Tag, Truck, ChevronRight } from 'luc
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { toast } from 'sonner';
-
-const INITIAL_CART = [
-  { id: 1, name: 'Sony WH-1000XM5 Wireless Headphones', price: 279.99, originalPrice: 399.99, quantity: 1, image: 'https://picsum.photos/seed/cart1/120/120', brand: 'Sony', inStock: true },
-  { id: 2, name: 'Manduka PRO Yoga Mat 6mm Non-Slip', price: 79.99, originalPrice: 119.99, quantity: 2, image: 'https://picsum.photos/seed/cart2/120/120', brand: 'Manduka', inStock: true },
-  { id: 3, name: 'Apple AirPods Pro (2nd Generation)', price: 199.99, originalPrice: 249.99, quantity: 1, image: 'https://picsum.photos/seed/cart3/120/120', brand: 'Apple', inStock: true },
-];
+import { useCart } from '@/context/CartContext';
 
 export default function Cart() {
-  const [items, setItems] = useState(INITIAL_CART);
+  const { cart, loading, isMutating, updateQuantity, removeItem } = useCart();
   const [coupon, setCoupon] = useState('');
   const [couponApplied, setCouponApplied] = useState(false);
   const [, navigate] = useLocation();
-
-  const updateQty = (id: number, delta: number) => {
-    setItems(items => items.map(item => item.id === id ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item));
-  };
-
-  const remove = (id: number) => {
-    setItems(items => items.filter(item => item.id !== id));
-    toast.success('Item removed from cart');
-  };
 
   const applyCoupon = () => {
     if (coupon.toUpperCase() === 'SAVE10') {
@@ -35,13 +21,25 @@ export default function Cart() {
     }
   };
 
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const originalTotal = items.reduce((sum, item) => sum + item.originalPrice * item.quantity, 0);
-  const discount = originalTotal - subtotal;
+  const items = cart.items;
+  const subtotal = cart.subtotal;
+  const discount = cart.discount;
   const couponDiscount = couponApplied ? subtotal * 0.1 : 0;
   const shipping = subtotal >= 50 ? 0 : 5.99;
   const tax = (subtotal - couponDiscount) * 0.08;
   const total = subtotal - couponDiscount + shipping + tax;
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <Navbar />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-28 rounded-2xl" />)}
+        </div>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -67,33 +65,37 @@ export default function Cart() {
           <div className="flex flex-col lg:flex-row gap-6">
             {/* Cart items */}
             <div className="flex-1 space-y-3">
-              {items.map(item => (
-                <div key={item.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex gap-4">
-                  <Link href={`/product/${item.id}`}>
-                    <img src={item.image} alt={item.name} className="w-20 h-20 rounded-xl object-cover bg-slate-50 flex-shrink-0 hover:opacity-90 transition-opacity" />
-                  </Link>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[10px] text-indigo-500 font-bold uppercase tracking-wider mb-0.5">{item.brand}</p>
-                    <Link href={`/product/${item.id}`}>
-                      <h3 className="text-sm font-semibold text-slate-800 line-clamp-2 hover:text-indigo-700 transition-colors mb-2">{item.name}</h3>
+              {items.map(item => {
+                const busy = isMutating(item.productId);
+                return (
+                  <div key={item.cartItemId} className={`bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex gap-4 transition-opacity ${busy ? 'opacity-60' : ''}`}>
+                    <Link href={`/product/${item.productId}`}>
+                      <img src={item.image} alt={item.name} className="w-20 h-20 rounded-xl object-cover bg-slate-50 flex-shrink-0 hover:opacity-90 transition-opacity" />
                     </Link>
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      {/* Qty controls */}
-                      <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden">
-                        <button onClick={() => updateQty(item.id, -1)} className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50 transition-colors"><Minus size={14} /></button>
-                        <span className="px-3 py-1.5 text-sm font-semibold text-slate-900 border-x border-slate-200 min-w-[36px] text-center">{item.quantity}</span>
-                        <button onClick={() => updateQty(item.id, 1)} className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50 transition-colors"><Plus size={14} /></button>
-                      </div>
-                      {/* Price */}
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900">${(item.price * item.quantity).toFixed(2)}</span>
-                        {item.quantity > 1 && <span className="text-xs text-slate-400">(${item.price.toFixed(2)} each)</span>}
-                        <button onClick={() => remove(item.id)} className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-all ml-2"><Trash2 size={14} /></button>
+                    <div className="flex-1 min-w-0">
+                      {item.brand && <p className="text-[10px] text-indigo-500 font-bold uppercase tracking-wider mb-0.5">{item.brand}</p>}
+                      <Link href={`/product/${item.productId}`}>
+                        <h3 className="text-sm font-semibold text-slate-800 line-clamp-2 hover:text-indigo-700 transition-colors mb-1">{item.name}</h3>
+                      </Link>
+                      {!item.inStock && <p className="text-xs text-rose-500 font-medium mb-2">Out of stock</p>}
+                      <div className="flex items-center justify-between flex-wrap gap-2 mt-2">
+                        {/* Qty controls */}
+                        <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden">
+                          <button disabled={busy} onClick={() => updateQuantity(item.productId, item.quantity - 1)} className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"><Minus size={14} /></button>
+                          <span className="px-3 py-1.5 text-sm font-semibold text-slate-900 border-x border-slate-200 min-w-[36px] text-center">{item.quantity}</span>
+                          <button disabled={busy || item.quantity >= item.stockCount} onClick={() => updateQuantity(item.productId, item.quantity + 1)} className="px-2.5 py-1.5 text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50"><Plus size={14} /></button>
+                        </div>
+                        {/* Price */}
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900">${item.lineTotal.toFixed(2)}</span>
+                          {item.quantity > 1 && <span className="text-xs text-slate-400">(${item.price.toFixed(2)} each)</span>}
+                          <button disabled={busy} onClick={() => removeItem(item.productId)} className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-all ml-2 disabled:opacity-50"><Trash2 size={14} /></button>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {/* Continue shopping */}
               <Link href="/products">
@@ -126,13 +128,15 @@ export default function Cart() {
                 <h2 className="text-base font-bold text-slate-900 mb-4">Order Summary</h2>
                 <div className="space-y-3 text-sm">
                   <div className="flex justify-between text-slate-600">
-                    <span>Subtotal ({items.reduce((s, i) => s + i.quantity, 0)} items)</span>
+                    <span>Subtotal ({cart.itemCount} items)</span>
                     <span className="font-medium text-slate-900">${subtotal.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-green-600">
-                    <span>Product Discount</span>
-                    <span className="font-medium">-${discount.toFixed(2)}</span>
-                  </div>
+                  {discount > 0 && (
+                    <div className="flex justify-between text-green-600">
+                      <span>Product Discount</span>
+                      <span className="font-medium">-${discount.toFixed(2)}</span>
+                    </div>
+                  )}
                   {couponApplied && (
                     <div className="flex justify-between text-green-600">
                       <span>Coupon (SAVE10)</span>

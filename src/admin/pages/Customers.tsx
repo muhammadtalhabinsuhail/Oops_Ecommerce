@@ -1,31 +1,23 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'wouter';
 import { Search, ChevronRight, ChevronLeft, Eye, Star } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
-
-// ─── Mock Data ───────────────────────────────────────────────────────────────
-const CUSTOMERS = [
-  { id: 'C001', name: 'Zara Ahmed', email: 'zara@example.com', phone: '+1 (555) 012-3456', orders: 8, spent: 1249.87, joined: 'Jan 15, 2024', avatar: 'https://i.pravatar.cc/48?u=zara', status: 'Active' },
-  { id: 'C002', name: 'Mike Torres', email: 'mike@example.com', phone: '+1 (555) 234-5678', orders: 3, spent: 389.97, joined: 'Mar 22, 2024', avatar: 'https://i.pravatar.cc/48?u=mike', status: 'Active' },
-  { id: 'C003', name: 'Priya Sharma', email: 'priya@example.com', phone: '+1 (555) 345-6789', orders: 12, spent: 2847.63, joined: 'Nov 5, 2023', avatar: 'https://i.pravatar.cc/48?u=priya', status: 'Active' },
-  { id: 'C004', name: 'James Liu', email: 'james@example.com', phone: '+1 (555) 456-7890', orders: 5, spent: 879.95, joined: 'Apr 8, 2024', avatar: 'https://i.pravatar.cc/48?u=james', status: 'Active' },
-  { id: 'C005', name: 'Sara Johnson', email: 'sara@example.com', phone: '+1 (555) 567-8901', orders: 19, spent: 4123.50, joined: 'Jul 3, 2023', avatar: 'https://i.pravatar.cc/48?u=saraj', status: 'Active' },
-  { id: 'C006', name: 'Ahmed Khan', email: 'ahmed@example.com', phone: '+1 (555) 678-9012', orders: 7, spent: 1567.43, joined: 'Feb 14, 2024', avatar: 'https://i.pravatar.cc/48?u=ahmedkhan', status: 'Active' },
-  { id: 'C007', name: 'Emma Davis', email: 'emma@example.com', phone: '+1 (555) 789-0123', orders: 2, spent: 149.98, joined: 'Jun 20, 2024', avatar: 'https://i.pravatar.cc/48?u=emma', status: 'Inactive' },
-  { id: 'C008', name: 'Carlos Mendes', email: 'carlos@example.com', phone: '+1 (555) 890-1234', orders: 4, spent: 689.96, joined: 'May 1, 2024', avatar: 'https://i.pravatar.cc/48?u=carlos', status: 'Active' },
-  { id: 'C009', name: 'Fatima Ali', email: 'fatima@example.com', phone: '+1 (555) 901-2345', orders: 9, spent: 1893.41, joined: 'Dec 10, 2023', avatar: 'https://i.pravatar.cc/48?u=fatima', status: 'Active' },
-  { id: 'C010', name: 'Ryan Park', email: 'ryan@example.com', phone: '+1 (555) 012-3456', orders: 1, spent: 499.99, joined: 'Jul 10, 2026', avatar: 'https://i.pravatar.cc/48?u=ryanp', status: 'New' },
-  { id: 'C011', name: 'Lena Schmidt', email: 'lena@example.com', phone: '+1 (555) 123-4567', orders: 6, spent: 1021.94, joined: 'Oct 30, 2023', avatar: 'https://i.pravatar.cc/48?u=lena', status: 'Active' },
-  { id: 'C012', name: 'Noah Williams', email: 'noah@example.com', phone: '+1 (555) 234-5678', orders: 0, spent: 0, joined: 'Jul 25, 2026', avatar: 'https://i.pravatar.cc/48?u=noah', status: 'New' },
-];
+import { customerApi, CustomerListItem } from '../../lib/adminapi'; // adjust the path to wherever adminapi.ts lives in your project
 
 const PAGE_SIZE = 10;
-// ─────────────────────────────────────────────────────────────────────────────
 
+// Mirrors the users.status CHECK constraint (active | inactive | banned).
+// The old mock UI's "New" filter is gone — it wasn't a real status in the database.
 const STATUS_STYLES: Record<string, string> = {
   Active: 'bg-green-100 text-green-700',
   Inactive: 'bg-slate-100 text-slate-500',
-  New: 'bg-blue-100 text-blue-700',
+  Banned: 'bg-red-100 text-red-700',
+};
+
+const TIER_STYLES: Record<string, string> = {
+  Platinum: 'text-violet-700 bg-violet-50 border-violet-200',
+  Gold: 'text-amber-700 bg-amber-50 border-amber-200',
+  Silver: 'text-slate-600 bg-slate-50 border-slate-200',
 };
 
 export default function AdminCustomers() {
@@ -33,36 +25,48 @@ export default function AdminCustomers() {
   const [filterStatus, setFilterStatus] = useState('All');
   const [page, setPage] = useState(1);
 
-  const filtered = useMemo(() => {
-    return CUSTOMERS.filter(c => {
-      const matchSearch = !search.trim() || c.name.toLowerCase().includes(search.toLowerCase()) || c.email.toLowerCase().includes(search.toLowerCase());
-      const matchStatus = filterStatus === 'All' || c.status === filterStatus;
-      return matchSearch && matchStatus;
-    });
-  }, [search, filterStatus]);
+  const [customers, setCustomers] = useState<CustomerListItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Re-fetch whenever search, status filter, or page changes.
+  // A small debounce keeps us from firing a request on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError(null);
 
-  const tier = (spent: number) => {
-    if (spent >= 3000) return { label: 'Platinum', class: 'text-violet-700 bg-violet-50 border-violet-200' };
-    if (spent >= 1500) return { label: 'Gold', class: 'text-amber-700 bg-amber-50 border-amber-200' };
-    if (spent >= 500) return { label: 'Silver', class: 'text-slate-600 bg-slate-50 border-slate-200' };
-    return null;
-  };
+      customerApi
+        .getAll({ search, status: filterStatus, page, pageSize: PAGE_SIZE })
+        .then(result => {
+          setCustomers(result.items);
+          setTotalCount(result.totalCount);
+          setTotalPages(result.totalPages);
+        })
+        .catch(err => setError(err.message || 'Failed to load customers.'))
+        .finally(() => setLoading(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [search, filterStatus, page]);
+
+  const activeCount = customers.filter(c => c.status === 'Active').length;
+  const bannedCount = customers.filter(c => c.status === 'Banned').length;
 
   return (
     <AdminLayout title="Customers">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">Customers</h2>
-          <p className="text-sm text-slate-500 mt-0.5">{CUSTOMERS.length} registered customers</p>
+          <p className="text-sm text-slate-500 mt-0.5">{totalCount} registered customers</p>
         </div>
-        {/* Summary stats */}
+        {/* Summary stats (based on the current page only) */}
         <div className="flex gap-3">
           {[
-            { label: 'Active', value: CUSTOMERS.filter(c => c.status === 'Active').length, color: 'text-green-600' },
-            { label: 'New', value: CUSTOMERS.filter(c => c.status === 'New').length, color: 'text-blue-600' },
+            { label: 'Active', value: activeCount, color: 'text-green-600' },
+            { label: 'Banned', value: bannedCount, color: 'text-red-600' },
           ].map(s => (
             <div key={s.label} className="bg-white rounded-xl border border-slate-100 shadow-sm px-4 py-2.5 text-center">
               <p className={`text-lg font-extrabold ${s.color}`}>{s.value}</p>
@@ -86,7 +90,7 @@ export default function AdminCustomers() {
             />
           </div>
           <div className="flex gap-2">
-            {['All', 'Active', 'New', 'Inactive'].map(s => (
+            {['All', 'Active', 'Inactive', 'Banned'].map(s => (
               <button
                 key={s}
                 onClick={() => { setFilterStatus(s); setPage(1); }}
@@ -115,60 +119,61 @@ export default function AdminCustomers() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {paginated.length === 0 ? (
+              {loading ? (
+                <tr><td colSpan={7} className="px-5 py-16 text-center text-slate-400 text-sm">Loading customers…</td></tr>
+              ) : error ? (
+                <tr><td colSpan={7} className="px-5 py-16 text-center text-red-500 text-sm">{error}</td></tr>
+              ) : customers.length === 0 ? (
                 <tr><td colSpan={7} className="px-5 py-16 text-center text-slate-400 text-sm">No customers found.</td></tr>
-              ) : paginated.map(c => {
-                const t = tier(c.spent);
-                return (
-                  <tr key={c.id} className="hover:bg-slate-50/40 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        <img src={c.avatar} alt={c.name} className="w-9 h-9 rounded-xl object-cover flex-shrink-0" />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="font-semibold text-slate-900 text-sm">{c.name}</p>
-                            {t && (
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border flex items-center gap-0.5 ${t.class}`}>
-                                <Star size={9} className="fill-current" /> {t.label}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-400 truncate">{c.email}</p>
+              ) : customers.map(c => (
+                <tr key={c.id} className="hover:bg-slate-50/40 transition-colors">
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <img src={c.avatarUrl || `https://i.pravatar.cc/48?u=${c.id}`} alt={c.name} className="w-9 h-9 rounded-xl object-cover flex-shrink-0" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-semibold text-slate-900 text-sm">{c.name}</p>
+                          {c.tier && (
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border flex items-center gap-0.5 ${TIER_STYLES[c.tier] || ''}`}>
+                              <Star size={9} className="fill-current" /> {c.tier}
+                            </span>
+                          )}
                         </div>
+                        <p className="text-xs text-slate-400 truncate">{c.email}</p>
                       </div>
-                    </td>
-                    <td className="px-4 py-3.5 hidden md:table-cell">
-                      <span className="text-sm text-slate-600">{c.phone}</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-center hidden sm:table-cell">
-                      <span className="font-bold text-slate-900">{c.orders}</span>
-                    </td>
-                    <td className="px-4 py-3.5 hidden lg:table-cell">
-                      <span className="font-semibold text-slate-900">${c.spent.toFixed(2)}</span>
-                    </td>
-                    <td className="px-4 py-3.5 hidden lg:table-cell">
-                      <span className="text-sm text-slate-500">{c.joined}</span>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[c.status]}`}>{c.status}</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
-                      <Link href={`/admin/customers/${c.id}`}>
-                        <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 border border-blue-200 hover:border-blue-400 transition-all">
-                          <Eye size={12} /> View
-                        </button>
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3.5 hidden md:table-cell">
+                    <span className="text-sm text-slate-600">{c.phone || '—'}</span>
+                  </td>
+                  <td className="px-4 py-3.5 text-center hidden sm:table-cell">
+                    <span className="font-bold text-slate-900">{c.orders}</span>
+                  </td>
+                  <td className="px-4 py-3.5 hidden lg:table-cell">
+                    <span className="font-semibold text-slate-900">${c.spent.toFixed(2)}</span>
+                  </td>
+                  <td className="px-4 py-3.5 hidden lg:table-cell">
+                    <span className="text-sm text-slate-500">{c.joined}</span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLES[c.status] || 'bg-slate-100 text-slate-500'}`}>{c.status}</span>
+                  </td>
+                  <td className="px-4 py-3.5 text-right">
+                    <Link href={`/admin/customers/${c.id}`}>
+                      <button className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 border border-blue-200 hover:border-blue-400 transition-all">
+                        <Eye size={12} /> View
+                      </button>
+                    </Link>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
 
-        {totalPages > 1 && (
+        {!loading && !error && totalPages > 1 && (
           <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-100">
-            <p className="text-xs text-slate-500">Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length} customers</p>
+            <p className="text-xs text-slate-500">Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalCount)} of {totalCount} customers</p>
             <div className="flex items-center gap-1.5">
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className="p-1.5 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-50 transition-colors">
                 <ChevronLeft size={15} />

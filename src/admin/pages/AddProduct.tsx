@@ -1,16 +1,13 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ArrowLeft, Package, ImageIcon, Save } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { toast } from 'sonner';
-
-const CATEGORIES = ['Electronics', 'Fashion', 'Home & Kitchen', 'Sports', 'Books', 'Beauty'];
-const BRANDS = ['Apple', 'Samsung', 'Sony', 'Nike', 'Adidas', 'Dell', 'Canon', 'KitchenAid', 'Dyson', 'Instant Pot', 'Manduka', "Levi's", 'Bowflex', 'Garmin', 'CeraVe', 'Other'];
-const BADGES = ['', 'Best Seller', 'New', 'Sale', 'Featured', 'Limited'];
+import { productApi, categoryApi, CategoryDto, BrandDto, BADGE_OPTIONS } from '../../lib/adminapi';
 
 const INIT = {
-  name: '', brand: '', category: 'Electronics', price: '', originalPrice: '',
-  stock: '', description: '', image: '', badge: '', sku: '',
+  name: '', categoryId: '', brandId: '', price: '', originalPrice: '',
+  stock: '', description: '', badge: '', sku: '',
 };
 
 export default function AddProduct() {
@@ -19,13 +16,36 @@ export default function AddProduct() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
 
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [brands, setBrands] = useState<BrandDto[]>([]);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+
+  useEffect(() => {
+    categoryApi.getAll().then(list => {
+      const active = list.filter(c => c.isActive);
+      setCategories(active);
+      if (active.length && !form.categoryId) setForm(f => ({ ...f, categoryId: String(active[0].id) }));
+    }).catch(() => toast.error('Failed to load categories'));
+
+    productApi.getBrands().then(setBrands).catch(() => toast.error('Failed to load brands'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }));
+
+  const onImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
 
   const validate = () => {
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'Product name is required';
-    if (!form.brand) e.brand = 'Brand is required';
+    if (!form.categoryId) e.categoryId = 'Category is required';
     if (!form.price) e.price = 'Selling price is required';
     else if (isNaN(Number(form.price)) || Number(form.price) <= 0) e.price = 'Enter a valid price';
     if (form.originalPrice && (isNaN(Number(form.originalPrice)) || Number(form.originalPrice) <= 0)) e.originalPrice = 'Enter a valid price';
@@ -39,10 +59,28 @@ export default function AddProduct() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1000));
-    setLoading(false);
-    toast.success('Product added successfully!');
-    navigate('/admin/products');
+    try {
+      const fd = new FormData();
+      fd.append('Name', form.name);
+      fd.append('CategoryId', form.categoryId);
+      if (form.brandId) fd.append('BrandId', form.brandId);
+      if (form.sku) fd.append('Sku', form.sku);
+      fd.append('Description', form.description);
+      fd.append('Price', form.price);
+      if (form.originalPrice) fd.append('OriginalPrice', form.originalPrice);
+      fd.append('Stock', form.stock);
+      fd.append('Badge', form.badge);
+      fd.append('Status', 'active');
+      if (imageFile) fd.append('ImageFile', imageFile);
+
+      await productApi.create(fd);
+      toast.success('Product added successfully!');
+      navigate('/admin/products');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to add product');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inp = (err?: string) =>
@@ -80,18 +118,19 @@ export default function AddProduct() {
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Brand <span className="text-red-500">*</span></label>
-                    <select value={form.brand} onChange={set('brand')} className={inp(errors.brand)}>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Brand</label>
+                    <select value={form.brandId} onChange={set('brandId')} className={inp()}>
                       <option value="">Select brand...</option>
-                      {BRANDS.map(b => <option key={b}>{b}</option>)}
+                      {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
-                    {errors.brand && <p className="text-xs text-red-500 mt-1">{errors.brand}</p>}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5">Category <span className="text-red-500">*</span></label>
-                    <select value={form.category} onChange={set('category')} className={inp()}>
-                      {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                    <select value={form.categoryId} onChange={set('categoryId')} className={inp(errors.categoryId)}>
+                      <option value="">Select category...</option>
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
+                    {errors.categoryId && <p className="text-xs text-red-500 mt-1">{errors.categoryId}</p>}
                   </div>
                 </div>
                 <div>
@@ -152,12 +191,12 @@ export default function AddProduct() {
                 <ImageIcon size={15} className="text-blue-500" /> Product Image
               </h3>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Image URL</label>
-                <input value={form.image} onChange={set('image')} placeholder="https://example.com/image.jpg" className={inp()} />
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Upload Image</label>
+                <input type="file" accept="image/*" onChange={onImageChange} className={inp()} />
               </div>
-              {form.image ? (
+              {imagePreview ? (
                 <div className="mt-3 rounded-xl overflow-hidden border border-slate-100 aspect-square">
-                  <img src={form.image} alt="Preview" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).src = 'https://picsum.photos/200'; }} />
+                  <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
                 </div>
               ) : (
                 <div className="mt-3 rounded-xl border-2 border-dashed border-slate-200 aspect-square flex flex-col items-center justify-center text-slate-300">
@@ -189,11 +228,13 @@ export default function AddProduct() {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
               <h3 className="text-sm font-bold text-slate-900 mb-4">Product Badge</h3>
               <select value={form.badge} onChange={set('badge')} className={inp()}>
-                {BADGES.map(b => <option key={b} value={b}>{b || 'No badge'}</option>)}
+                {BADGE_OPTIONS.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
               {form.badge && (
                 <div className="mt-3">
-                  <span className="inline-block bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full">{form.badge}</span>
+                  <span className="inline-block bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full">
+                    {BADGE_OPTIONS.find(b => b.value === form.badge)?.label}
+                  </span>
                 </div>
               )}
             </div>

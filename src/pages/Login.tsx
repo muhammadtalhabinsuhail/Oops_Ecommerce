@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Eye, EyeOff, Mail, Lock, ShoppingBag } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock } from 'lucide-react';
 import { toast } from 'sonner';
+import { authApi, saveSession, isApiError } from '../lib/auth-api';
 
 export default function Login() {
   const [, navigate] = useLocation();
@@ -24,10 +25,20 @@ export default function Login() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    toast.success('Welcome back!');
-    navigate('/profile');
+    try {
+      const result = await authApi.loginCustomer({ email: form.email, password: form.password });
+      if (!result.success || !result.token || !result.data) {
+        toast.error(result.message || 'Invalid email or password');
+        return;
+      }
+      saveSession(result.token, result.data);
+      toast.success('Welcome back!');
+      navigate('/profile');
+    } catch (err) {
+      toast.error(isApiError(err) ? err.message : 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inputClass = (field: string) =>

@@ -1,37 +1,70 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation, useParams } from 'wouter';
 import { ArrowLeft, Package, ImageIcon, Save } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { toast } from 'sonner';
+import { productApi, categoryApi, CategoryDto, BrandDto, ProductDetail, BADGE_OPTIONS } from '../../lib/adminapi';
 
-const CATEGORIES = ['Electronics', 'Fashion', 'Home & Kitchen', 'Sports', 'Books', 'Beauty'];
-const BRANDS = ['Apple', 'Samsung', 'Sony', 'Nike', 'Adidas', 'Dell', 'Canon', 'KitchenAid', 'Dyson', 'Instant Pot', 'Manduka', "Levi's", 'Bowflex', 'Garmin', 'CeraVe', 'Other'];
-const BADGES = ['', 'Best Seller', 'New', 'Sale', 'Featured', 'Limited'];
-
-// Mock: load existing product by ID
-const PRODUCTS: Record<string, { name: string; brand: string; category: string; price: string; originalPrice: string; stock: string; description: string; image: string; badge: string; sku: string }> = {
-  '1': { name: 'Sony WH-1000XM5 Wireless Headphones', brand: 'Sony', category: 'Electronics', price: '279.99', originalPrice: '399.99', stock: '23', description: 'Industry-leading noise cancellation with Dual Noise Sensor technology.', image: 'https://picsum.photos/seed/adm1/300/300', badge: 'Best Seller', sku: 'SKU-0001' },
-  '2': { name: 'Samsung 55" 4K QLED Smart TV', brand: 'Samsung', category: 'Electronics', price: '749.99', originalPrice: '1299.99', stock: '12', description: 'Quantum Dot technology for vibrant, lifelike picture quality.', image: 'https://picsum.photos/seed/adm2/300/300', badge: '', sku: 'SKU-0002' },
-  '3': { name: 'Apple AirPods Pro (2nd Gen)', brand: 'Apple', category: 'Electronics', price: '199.99', originalPrice: '249.99', stock: '5', description: 'Active Noise Cancellation for immersive sound.', image: 'https://picsum.photos/seed/adm3/300/300', badge: '', sku: 'SKU-0003' },
-};
-
-const DEFAULT_PRODUCT = { name: 'Product Not Found', brand: 'Unknown', category: 'Electronics', price: '0', originalPrice: '0', stock: '0', description: '', image: '', badge: '', sku: '' };
+const toFormState = (p: ProductDetail) => ({
+  name: p.name,
+  categoryId: String(p.categoryId),
+  brandId: p.brandId ? String(p.brandId) : '',
+  price: String(p.price),
+  originalPrice: p.originalPrice != null ? String(p.originalPrice) : '',
+  stock: String(p.stock),
+  description: p.description || '',
+  badge: p.badge || '',
+  sku: p.sku,
+});
 
 export default function EditProduct() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
-  const existing = PRODUCTS[id || ''] || DEFAULT_PRODUCT;
-  const [form, setForm] = useState(existing);
+
+  const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [form, setForm] = useState<ReturnType<typeof toFormState> | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(true);
+
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [brands, setBrands] = useState<BrandDto[]>([]);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+
+  useEffect(() => {
+    if (!id) return;
+    setFetching(true);
+    Promise.all([
+      productApi.getById(Number(id)),
+      categoryApi.getAll(),
+      productApi.getBrands(),
+    ]).then(([p, cats, brandList]) => {
+      setProduct(p);
+      setForm(toFormState(p));
+      setImagePreview(p.imageUrl || '');
+      setCategories(cats.filter(c => c.isActive));
+      setBrands(brandList);
+    }).catch((err: any) => {
+      toast.error(err.message || 'Failed to load product');
+    }).finally(() => setFetching(false));
+  }, [id]);
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    setForm(f => ({ ...f, [k]: e.target.value }));
+    setForm(f => (f ? { ...f, [k]: e.target.value } : f));
+
+  const onImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+  };
 
   const validate = () => {
+    if (!form) return false;
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'Product name is required';
-    if (!form.brand) e.brand = 'Brand is required';
+    if (!form.categoryId) e.categoryId = 'Category is required';
     if (!form.price) e.price = 'Selling price is required';
     else if (isNaN(Number(form.price)) || Number(form.price) <= 0) e.price = 'Enter a valid price';
     if (form.originalPrice && (isNaN(Number(form.originalPrice)) || Number(form.originalPrice) <= 0)) e.originalPrice = 'Enter a valid price';
@@ -43,16 +76,42 @@ export default function EditProduct() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!form || !id || !validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    toast.success('Product updated successfully!');
-    navigate('/admin/products');
+    try {
+      const fd = new FormData();
+      fd.append('Name', form.name);
+      fd.append('CategoryId', form.categoryId);
+      if (form.brandId) fd.append('BrandId', form.brandId);
+      if (form.sku) fd.append('Sku', form.sku);
+      fd.append('Description', form.description);
+      fd.append('Price', form.price);
+      if (form.originalPrice) fd.append('OriginalPrice', form.originalPrice);
+      fd.append('Stock', form.stock);
+      fd.append('Badge', form.badge);
+      fd.append('Status', 'active');
+      if (imageFile) fd.append('ImageFile', imageFile);
+
+      await productApi.update(Number(id), fd);
+      toast.success('Product updated successfully!');
+      navigate('/admin/products');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update product');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inp = (err?: string) =>
     `w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all ${err ? 'border-red-400 bg-red-50 focus:ring-red-400' : 'border-slate-200 bg-slate-50 focus:ring-blue-500 focus:border-blue-500'}`;
+
+  if (fetching || !form || !product) {
+    return (
+      <AdminLayout title="Edit Product">
+        <p className="text-sm text-slate-400 text-center py-16">Loading product...</p>
+      </AdminLayout>
+    );
+  }
 
   return (
     <AdminLayout title="Edit Product">
@@ -84,17 +143,16 @@ export default function EditProduct() {
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Brand <span className="text-red-500">*</span></label>
-                    <select value={form.brand} onChange={set('brand')} className={inp(errors.brand)}>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Brand</label>
+                    <select value={form.brandId} onChange={set('brandId')} className={inp()}>
                       <option value="">Select brand...</option>
-                      {BRANDS.map(b => <option key={b}>{b}</option>)}
+                      {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
-                    {errors.brand && <p className="text-xs text-red-500 mt-1">{errors.brand}</p>}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1.5">Category <span className="text-red-500">*</span></label>
-                    <select value={form.category} onChange={set('category')} className={inp()}>
-                      {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                    <select value={form.categoryId} onChange={set('categoryId')} className={inp(errors.categoryId)}>
+                      {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   </div>
                 </div>
@@ -144,12 +202,12 @@ export default function EditProduct() {
                 <ImageIcon size={15} className="text-blue-500" /> Product Image
               </h3>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Image URL</label>
-                <input value={form.image} onChange={set('image')} className={inp()} />
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Upload New Image</label>
+                <input type="file" accept="image/*" onChange={onImageChange} className={inp()} />
               </div>
-              {form.image ? (
+              {imagePreview ? (
                 <div className="mt-3 rounded-xl overflow-hidden border border-slate-100 aspect-square">
-                  <img src={form.image} alt="Preview" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).src = 'https://picsum.photos/200'; }} />
+                  <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).src = 'https://picsum.photos/200'; }} />
                 </div>
               ) : (
                 <div className="mt-3 rounded-xl border-2 border-dashed border-slate-200 aspect-square flex flex-col items-center justify-center text-slate-300">
@@ -171,11 +229,13 @@ export default function EditProduct() {
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
               <h3 className="text-sm font-bold text-slate-900 mb-4">Product Badge</h3>
               <select value={form.badge} onChange={set('badge')} className={inp()}>
-                {BADGES.map(b => <option key={b} value={b}>{b || 'No badge'}</option>)}
+                {BADGE_OPTIONS.map(b => <option key={b.value} value={b.value}>{b.label}</option>)}
               </select>
               {form.badge && (
                 <div className="mt-3">
-                  <span className="inline-block bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full">{form.badge}</span>
+                  <span className="inline-block bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded-full">
+                    {BADGE_OPTIONS.find(b => b.value === form.badge)?.label}
+                  </span>
                 </div>
               )}
             </div>
@@ -193,7 +253,7 @@ export default function EditProduct() {
           </button>
           <button
             type="button"
-            onClick={() => setForm(existing)}
+            onClick={() => { setForm(toFormState(product)); setImagePreview(product.imageUrl || ''); setImageFile(null); }}
             className="border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium px-6 py-3 rounded-xl transition-all text-sm"
           >
             Reset
