@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { ApiError, getToken } from './auth-api';
 
 // Set this in a .env file at your project root: VITE_API_BASE_URL=https://localhost:7001/api
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://localhost:7163/api';
@@ -35,11 +36,43 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<A
   const { method = 'GET', body, showErrorToast = true } = options;
 
   try {
+
+
+
+
+
+
+    //   res = await fetch(`${API_BASE_URL}${path}`, {
+    //   method,
+    //   headers: {
+    //     'Content-Type': 'application/json',
+    //     Authorization: `Bearer ${token}`,
+    //   },
+    //   body: body !== undefined ? JSON.stringify(body) : undefined,
+    // });
+
+
+  const token = getToken();
+  if (!token) throw new ApiError('You are not signed in.');
+
+  
     const res = await fetch(`${API_BASE_URL}${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
+
+
+    if (res.status === 401) {
+      const message = 'You are not authorized to perform this action. Please log in and try again.';
+
+      if (showErrorToast) toast.error(message);
+
+      return { success: false, data: null, message };
+    }
 
     // Backend always returns JSON (even on 400/404/500) via ApiResponse<T>.
     const json: ApiResponse<T> = await res.json();
@@ -52,9 +85,18 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<A
 
     return { success: true, data: json.data, message: json.message || 'Success' };
   } catch (err) {
-    const message = 'Could not reach the server. Please check your connection and try again.';
-    if (showErrorToast) toast.error(message);
-    return { success: false, data: null, message };
+    console.log("ERR:", err);
+    console.log("TYPE:", typeof err);
+    if ((err as { status?: number }).status === 401) {
+      const message = 'You are not authorized to perform this action. Please log in and try again.';
+      if (showErrorToast) toast.error(message);
+      return { success: false, data: null, message };
+    }
+    else {
+      const message = 'Could not reach the server. Please check your connection and try again.';
+      if (showErrorToast) toast.error(message);
+      return { success: false, data: null, message };
+    }
   }
 }
 
@@ -66,3 +108,5 @@ export const api = {
     request<T>(path, { method: 'PUT', body, showErrorToast }),
   del: <T>(path: string, showErrorToast = true) => request<T>(path, { method: 'DELETE', showErrorToast }),
 };
+
+

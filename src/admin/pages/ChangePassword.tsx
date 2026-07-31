@@ -3,6 +3,10 @@ import { Link, useLocation } from 'wouter';
 import { ArrowLeft, Eye, EyeOff, Lock, Shield, CheckCircle2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { toast } from 'sonner';
+import { authedRequest, ApiError } from '../../lib/auth-api';
+// ⚠ adjust the two import paths above (AdminLayout, auth-api) to match your project structure.
+
+interface ApiEnvelope<T> { success: boolean; message?: string | null; data: T }
 
 function getStrength(pw: string): { score: number; label: string; color: string } {
   if (!pw) return { score: 0, label: '', color: '' };
@@ -55,11 +59,27 @@ export default function AdminChangePassword() {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 1200));
-    setLoading(false);
-    setSuccess(true);
-    setForm({ current: '', newPw: '', confirm: '' });
-    toast.success('Password updated successfully!');
+    setSuccess(false);
+    try {
+      await authedRequest<ApiEnvelope<null>>('/auth/admin/change-password', 'POST', {
+        currentPassword: form.current,
+        newPassword: form.newPw,
+        confirmPassword: form.confirm,
+      });
+      setSuccess(true);
+      setForm({ current: '', newPw: '', confirm: '' });
+      toast.success('Password updated successfully!');
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : 'Failed to update password.';
+      // Surface backend validation (e.g. "Current password is incorrect") on the right field.
+      if (message.toLowerCase().includes('current password')) {
+        setErrors(er => ({ ...er, current: message }));
+      } else {
+        toast.error(message);
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   const inputWrapper = (err?: string) =>
@@ -107,7 +127,7 @@ export default function AdminChangePassword() {
                 <input
                   type={show.current ? 'text' : 'password'}
                   value={form.current}
-                  onChange={set('current')}
+                  onChange={e => { set('current')(e); setErrors(er => ({ ...er, current: '' })); }}
                   placeholder="Enter current password"
                   className="flex-1 px-3 py-2.5 bg-transparent text-sm focus:outline-none"
                 />

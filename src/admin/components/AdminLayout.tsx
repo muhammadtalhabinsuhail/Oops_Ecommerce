@@ -219,6 +219,8 @@ import {
   Settings, AlertTriangle
 } from 'lucide-react';
 import { fetchUnreadNotificationCount } from '../../lib/adminapi'; // adjust path to wherever adminApi.ts actually lives
+import { ApiError, authApi, authedRequest, clearSession } from '@/pages/profile/lib/auth-api';
+import { navigate } from 'wouter/use-browser-location';
 
 const NAV_ITEMS = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
@@ -249,6 +251,31 @@ interface AdminLayoutProps {
   children: React.ReactNode;
   title: string;
 }
+
+
+
+interface AdminMe {
+  id: number;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  role: string;          // "super_admin" | "manager"
+  roleLabel: string;     // "Super Admin" | "Store Manager"
+  status: string;        // "active" | "inactive"
+  joined: string;
+  lastLoginAt?: string | null;
+  permissions: string[];
+}
+
+interface ApiEnvelope<T> {
+  success: boolean;
+  message?: string | null;
+  data: T;
+}
+
 
 export default function AdminLayout({ children, title }: AdminLayoutProps) {
   const [location] = useLocation();
@@ -288,6 +315,29 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
     return location === href || location.startsWith(href + '/');
   };
 
+
+  const handleLogout = async () => {
+  try { await authApi.logout(); } catch { /* ignore */ }
+  clearSession();
+  navigate('/');
+};
+
+
+  const [admin, setAdmin] = useState<AdminMe | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+
+ useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    authedRequest<ApiEnvelope<AdminMe>>('/auth/admin/me', 'GET')
+      .then(res => { if (!cancelled) { setAdmin(res.data); setError(null); } })
+      .catch(err => { if (!cancelled) setError(err instanceof ApiError ? err.message : 'Failed to load profile.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
   const Sidebar = () => (
     <div className="flex flex-col h-full">
       {/* Logo */}
@@ -314,10 +364,10 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
       <div className="px-4 py-4 border-b border-slate-800">
         <Link href="/admin/profile">
           <div className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-800 transition-colors cursor-pointer group">
-            <img src={MOCK_ADMIN.avatar} alt={MOCK_ADMIN.name} className="w-10 h-10 rounded-xl object-cover ring-2 ring-blue-600/40 flex-shrink-0" />
+            <img src={admin?.avatarUrl || '/default-avatar.png'} alt={admin?.fullName} className="w-10 h-10 rounded-xl object-cover ring-2 ring-blue-600/40 flex-shrink-0" />
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white truncate group-hover:text-blue-400 transition-colors">{MOCK_ADMIN.name}</p>
-              <p className="text-xs text-slate-400 truncate">{MOCK_ADMIN.role}</p>
+              <p className="text-sm font-semibold text-white truncate group-hover:text-blue-400 transition-colors">{admin?.fullName}</p>
+              <p className="text-xs text-slate-400 truncate">{admin?.roleLabel}</p>
             </div>
           </div>
         </Link>
@@ -354,7 +404,7 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
 
         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest px-3 mt-5 mb-2">Account</p>
         {PROFILE_ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = isActive(href);
+          const active = isActive(href);  
           return (
             <Link key={href} href={href}>
               <div className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer group ${
@@ -370,12 +420,13 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
 
       {/* Logout */}
       <div className="px-3 pb-4 border-t border-slate-800 pt-3">
-        <Link href="/admin/login">
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:bg-rose-900/30 hover:text-rose-400 transition-all cursor-pointer">
-            <LogOut size={17} />
-            <span>Logout</span>
-          </div>
-        </Link>
+       <div
+                onClick={handleLogout}
+                className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+              >
+                <LogOut size={16} />
+                Logout
+              </div>
       </div>
     </div>
   );
@@ -429,8 +480,8 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
             </Link>
             <Link href="/admin/profile">
               <button className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-100 transition-colors">
-                <img src={MOCK_ADMIN.avatar} alt="" className="w-7 h-7 rounded-lg object-cover" />
-                <span className="text-xs font-semibold text-slate-700 hidden sm:block">{MOCK_ADMIN.name.split(' ')[0]}</span>
+                <img src={admin?.avatarUrl || '/default-avatar.png'} alt={admin?.fullName} className="w-7 h-7 rounded-lg object-cover" />
+                <span className="text-xs font-semibold text-slate-700 hidden sm:block">{admin?.firstName}</span>
               </button>
             </Link>
             <Link href="/" target="_blank">

@@ -114,6 +114,10 @@ export default function Navbar() {
               <User size={20} className="text-slate-600 group-hover:text-indigo-600 transition-colors" />
               <span className="hidden sm:block text-xs text-slate-600 group-hover:text-indigo-600 font-medium">Account</span>
             </Link>
+            <Link href="/admin/login" className="flex items-center gap-1 px-2 py-2 rounded-lg hover:bg-slate-50 transition-colors group">
+              <User size={20} className="text-slate-600 group-hover:text-indigo-600 transition-colors" />
+              <span className="hidden sm:block text-xs text-slate-600 group-hover:text-indigo-600 font-medium">Admin</span>
+            </Link>
             <button className="sm:hidden p-2 rounded-lg hover:bg-slate-50" onClick={() => setMobileOpen(!mobileOpen)}>
               {mobileOpen ? <X size={20} /> : <Menu size={20} />}
             </button>

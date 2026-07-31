@@ -894,3 +894,9 @@ export const fetchNotifications = notificationApi.getAll;
 export const fetchUnreadNotificationCount = notificationApi.getUnreadCount;
 export const markNotificationRead = notificationApi.markRead;
 export const markAllNotificationsRead = notificationApi.markAllRead;
+
+
+export const dashboardApi = {
+  get: (): Promise<any> =>
+    fetch(`${BASE_URL}/dashboard`, { headers: authHeaders() }).then(handle),
+};

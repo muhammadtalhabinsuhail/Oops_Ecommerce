@@ -51,11 +51,13 @@ import AdminChangePassword from '@/admin/pages/ChangePassword';
 
 // Contexts
 import { CartProvider } from '@/context/CartContext';
+import AccessGate from './components/Accessgate';
 
 const queryClient = new QueryClient();
 
 function Router() {
   return (
+   <>
     <Switch>
       {/* Customer Routes */}
       <Route path="/" component={Home} />
@@ -69,14 +71,14 @@ function Router() {
       <Route path="/wishlist" component={Wishlist} />
       <Route path="/cart" component={Cart} />
       <Route path="/checkout" component={Checkout} />
-      <Route path="/order-success" component={OrderSuccess} />
+      <Route path="/order-success/:id" component={OrderSuccess} />
       <Route path="/search" component={Search} />
       <Route path="/about" component={About} />
       <Route path="/contact" component={Contact} />
       <Route path="/privacy-policy" component={PrivacyPolicy} />
       <Route path="/terms" component={Terms} />
 
-      {/* Profile Routes */}
+
       <Route path="/profile" component={ProfileDashboard} />
       <Route path="/profile/orders" component={ProfileOrders} />
       <Route path="/profile/orders/:id" component={ProfileOrderDetail} />
@@ -84,6 +86,8 @@ function Router() {
       <Route path="/profile/edit" component={ProfileEdit} />
       <Route path="/profile/change-password" component={ProfileChangePassword} />
 
+
+  <AccessGate>
       {/* Admin Routes */}
       <Route path="/admin/login" component={AdminLogin} />
       <Route path="/admin" component={AdminDashboard} />
@@ -101,9 +105,14 @@ function Router() {
       <Route path="/admin/profile" component={AdminProfile} />
       <Route path="/admin/profile/edit" component={AdminEditProfile} />
       <Route path="/admin/profile/change-password" component={AdminChangePassword} />
-
-      <Route component={NotFound} />
+    {/* <Route component={NotFound} /> */}
+ </AccessGate>
+   
+     
     </Switch>
+    
+
+    </>
   );
 }
 

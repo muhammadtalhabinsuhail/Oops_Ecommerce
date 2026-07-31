@@ -1,31 +1,55 @@
-import { useState, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ArrowLeft, Camera, User, Save } from 'lucide-react';
+import { ArrowLeft, User, Save, Loader2 } from 'lucide-react';
 import AdminLayout from '../components/AdminLayout';
 import { toast } from 'sonner';
+import { authedRequest, ApiError } from '../../lib/auth-api';
+// ⚠ adjust the two import paths above (AdminLayout, auth-api) to match your project structure.
 
-const INIT = {
-  firstName: 'Sarah',
-  lastName: 'Admin',
-  email: 'admin@shopzone.com',
-  phone: '+1 (555) 987-6543',
-  department: 'Operations',
-  location: 'New York, NY, USA',
-  bio: 'Store manager at ShopZone. Responsible for day-to-day operations, inventory, and order management.',
-  emailNotifications: true,
-  smsAlerts: false,
-};
+interface AdminMe {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  roleLabel: string;
+}
+interface ApiEnvelope<T> { success: boolean; message?: string | null; data: T }
+
+const EMPTY_FORM = { firstName: '', lastName: '', email: '', phone: '', avatarUrl: '' };
 
 export default function AdminEditProfile() {
   const [, navigate] = useLocation();
-  const [form, setForm] = useState(INIT);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [roleLabel, setRoleLabel] = useState('Store Manager');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
-  const [avatar, setAvatar] = useState('https://i.pravatar.cc/120?u=admin-sarah');
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    setForm(f => ({ ...f, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }));
+  // Fetch the real logged-in admin's data to prefill the form.
+  useEffect(() => {
+    let cancelled = false;
+    authedRequest<ApiEnvelope<AdminMe>>('/auth/admin/me', 'GET')
+      .then(res => {
+        if (cancelled) return;
+        const a = res.data;
+        setForm({
+          firstName: a.firstName || '',
+          lastName: a.lastName || '',
+          email: a.email || '',
+          phone: a.phone || '',
+          avatarUrl: a.avatarUrl || '',
+        });
+        setRoleLabel(a.roleLabel || 'Store Manager');
+      })
+      .catch(err => { if (!cancelled) setLoadError(err instanceof ApiError ? err.message : 'Failed to load profile.'); })
+      .finally(() => { if (!cancelled) setLoadingProfile(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm(f => ({ ...f, [k]: e.target.value }));
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -40,23 +64,46 @@ export default function AdminEditProfile() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
-    setLoading(true);
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    toast.success('Profile updated successfully!');
-    navigate('/admin/profile');
-  };
-
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => setAvatar(ev.target?.result as string);
-    reader.readAsDataURL(file);
+    setSaving(true);
+    try {
+      await authedRequest<ApiEnvelope<AdminMe>>('/auth/admin/update-profile', 'PUT', {
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim() || null,
+        avatarUrl: form.avatarUrl.trim() || null,
+      });
+      toast.success('Profile updated successfully!');
+      navigate('/admin/profile');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Failed to update profile.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const inp = (err?: string) =>
     `w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all ${err ? 'border-red-400 bg-red-50 focus:ring-red-400' : 'border-slate-200 bg-slate-50 focus:ring-blue-500 focus:border-blue-500'}`;
+
+  const previewAvatar = form.avatarUrl || `https://i.pravatar.cc/120?u=${encodeURIComponent(form.email || 'admin')}`;
+
+  if (loadingProfile) {
+    return (
+      <AdminLayout title="Edit Profile">
+        <div className="flex items-center justify-center py-24 text-slate-400 gap-2">
+          <Loader2 size={18} className="animate-spin" /> Loading profile…
+        </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AdminLayout title="Edit Profile">
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-6 text-sm">{loadError}</div>
+      </AdminLayout>
+    );
+  }
 
   return (
     <AdminLayout title="Edit Profile">
@@ -77,27 +124,12 @@ export default function AdminEditProfile() {
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
           <h3 className="text-sm font-bold text-slate-900 mb-4">Profile Photo</h3>
           <div className="flex items-center gap-5">
-            <div className="relative flex-shrink-0">
-              <img src={avatar} alt="Avatar" className="w-20 h-20 rounded-2xl object-cover ring-4 ring-blue-50" />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="absolute -bottom-1 -right-1 w-7 h-7 bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center justify-center shadow-md transition-colors"
-              >
-                <Camera size={13} className="text-white" />
-              </button>
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
-            </div>
-            <div>
+            <img src={previewAvatar} alt="Avatar" className="w-20 h-20 rounded-2xl object-cover ring-4 ring-blue-50 flex-shrink-0" />
+            <div className="flex-1">
               <p className="text-sm font-bold text-slate-900">{form.firstName} {form.lastName}</p>
-              <p className="text-xs text-blue-600 font-medium mt-0.5">Store Manager</p>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="mt-2 text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors"
-              >
-                Change Photo
-              </button>
+              <p className="text-xs text-blue-600 font-medium mt-0.5">{roleLabel}</p>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5 mt-3">Avatar Image URL</label>
+              <input value={form.avatarUrl} onChange={set('avatarUrl')} placeholder="https://example.com/avatar.jpg" className={inp()} />
             </div>
           </div>
         </div>
@@ -127,46 +159,6 @@ export default function AdminEditProfile() {
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">Phone Number</label>
               <input type="tel" value={form.phone} onChange={set('phone')} className={inp()} />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Department</label>
-              <input value={form.department} onChange={set('department')} className={inp()} />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Location</label>
-              <input value={form.location} onChange={set('location')} className={inp()} />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Bio <span className="text-slate-400 font-normal">(optional)</span></label>
-              <textarea value={form.bio} onChange={set('bio')} rows={3} className={`${inp()} resize-none`} placeholder="Brief description..." />
-            </div>
-          </div>
-        </div>
-
-        {/* Notification Preferences */}
-        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-          <h3 className="text-sm font-bold text-slate-900 mb-4">Notification Preferences</h3>
-          <div className="space-y-4">
-            {[
-              { key: 'emailNotifications', label: 'Email Notifications', desc: 'Receive order alerts, low-stock warnings, and operational updates by email' },
-              { key: 'smsAlerts', label: 'SMS Alerts', desc: 'Get urgent alerts and critical notifications via SMS' },
-            ].map(n => (
-              <label key={n.key} className="flex items-start gap-3 cursor-pointer">
-                <div className="relative mt-0.5">
-                  <input
-                    type="checkbox"
-                    checked={form[n.key as keyof typeof form] as boolean}
-                    onChange={set(n.key)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-9 h-5 bg-slate-200 peer-checked:bg-blue-600 rounded-full transition-colors" />
-                  <div className="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4 shadow-sm" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{n.label}</p>
-                  <p className="text-xs text-slate-500">{n.desc}</p>
-                </div>
-              </label>
-            ))}
           </div>
         </div>
 
@@ -174,18 +166,11 @@ export default function AdminEditProfile() {
         <div className="flex gap-3">
           <button
             type="submit"
-            disabled={loading}
+            disabled={saving}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-xl transition-all shadow-sm text-sm"
           >
             <Save size={14} />
-            {loading ? 'Saving...' : 'Save Changes'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setForm(INIT)}
-            className="border border-slate-200 text-slate-700 hover:bg-slate-50 font-medium px-6 py-3 rounded-xl transition-all text-sm"
-          >
-            Reset
+            {saving ? 'Saving...' : 'Save Changes'}
           </button>
           <Link href="/admin/profile">
             <button type="button" className="text-slate-500 hover:text-slate-700 font-medium px-4 py-3 transition-all text-sm">

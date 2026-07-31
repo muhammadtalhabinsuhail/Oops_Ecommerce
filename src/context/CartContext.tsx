@@ -45,6 +45,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   };
 
+
+
+ 
+
   const addToCart = useCallback(async (productId: number, quantity = 1) => {
     let ok = false;
     await withMutation(productId, async () => {
