@@ -498,7 +498,12 @@
 // Set VITE_API_URL in a .env / .env.local file at your project root, e.g:
 // VITE_API_URL=https://localhost:5001/api/admin
 
-const BASE_URL = (import.meta as any).env?.VITE_API_URL || 'https://localhost:7163/api/admin';
+// const BASE_URL = (import.meta as any).env?.VITE_API_URL || 'https://localhost:7163/api/admin';
+
+
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL_ADMIN || 'https://localhost:7163/api/admin';
+
 
 async function handle(res: Response) {
   let body: any = null;
